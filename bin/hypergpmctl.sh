@@ -9,12 +9,20 @@ case "$1" in
     HYPERGPM_REFRESH_CONFLICT=1
     apply_google_route "${2:-}"
     rc=$?
-    show_status
+    [ "$rc" = 0 ] || HYPERGPM_ROUTE_RESULT=failed
+    echo "route=${HYPERGPM_ROUTE_RESULT:-failed}"
+    if [ "${HYPERGPM_ACTION_COMPACT:-0}" != 1 ]; then
+      case "$HYPERGPM_ROUTE_RESULT" in
+        stable) echo 'Route unchanged. Run status for full details.' ;;
+        paused|observed) echo "reason=$(quick_check_reason)" ;;
+        *) show_status full ;;
+      esac
+    fi
     exit "$rc"
     ;;
   status|"")
     scan_module_conflicts public >/dev/null 2>&1 || true
-    show_status
+    show_status full
     ;;
   report)
     HYPERGPM_REPORT_PROGRESS=1
@@ -29,7 +37,7 @@ case "$1" in
   restore)
     restore_settings "${2:-safe}"
     rc=$?
-    show_status
+    show_status full
     exit "$rc"
     ;;
   log)

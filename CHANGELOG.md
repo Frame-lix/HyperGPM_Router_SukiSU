@@ -2,6 +2,31 @@
 
 All notable changes to HyperOS Google Passkey Router for SukiSU are recorded here.
 
+## 1.1.0 - 2026-12-15
+
+### Routing and compatibility
+
+- Kept module ID `hypergpm-router` for in-place upgrades and raised `versionCode` to 110.
+- Escape pipe delimiters in shell pattern matching to prevent the compatibility profile parser from looping indefinitely under mksh.
+- Check the Android Activity Manager user state first, with a vendor UserManager fallback. Skip locked, transitioning and unknown profiles. Honor an explicit negative Credential Manager feature result even with exit code 1.
+- Parse compatibility profiles once per operation. Query services by action and package, matching the service name, package, availability and binding permission within each record. Validate the live service even when the GMS version stays the same.
+- Recheck settings immediately before writing or restoring. Stop when another writer changes the value. Keep third-party providers whose class names contain OEM keywords and leave oversized routes intact.
+- Back up a key when first taking control, preserve previously managed keys across temporary read failures and reuse existing 1.0 backups. Keep pending transactions and drift protection scoped to the affected user.
+
+### Resource use and diagnostics
+
+- Skip router initialization in the early boot stage and when the manager already provides `boot-completed.sh`. Limit delayed work to eligible users and retain independent failures across retries.
+- Reuse one platform and log snapshot per status check and one set of secure settings per unlocked user. A stable CLI apply performs live verification without running a second status check.
+- Action prints the route result separately from the four command outcomes. Read-only package queries and full-line comments no longer look like active writers during the conflict scan.
+- Supply the Google Play services package URI when opening Android credential settings. Report each launch separately, fall back on unsupported intents and avoid duplicate launches after timeouts.
+- Limit routing change warnings to profiles whose readable settings differ from their own saved values.
+- The default public report includes classifications, counts, timings and platform states. It omits raw system logs, component lists, device model and Android user IDs. Publish reports atomically after filtering succeeds.
+
+### Verification
+
+- Host coverage includes sh, dash, BusyBox 1.37.0 ash and mksh R59c with simulated Android commands. Checks include process interruption, recovery, installer permissions and in-place upgrade from the 1.0.0 ZIP.
+- The README gives the paired host measurements. Android device passkey creation and power consumption have not been measured.
+
 ## 1.0.0 - 2026-09-15
 
 ### Changed

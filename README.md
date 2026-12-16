@@ -1,292 +1,135 @@
 # HyperOS Google Passkey Router for SukiSU
 
-Developer: **framelix**
+**v1.1.0** · 模块 ID `hypergpm-router` · `versionCode=110` · 作者 **framelix** · [更新记录](CHANGELOG.md)
 
-- 模块 ID：`hypergpm-router`
-- 版本：`1.0.0`
-- 运行环境：SukiSU Ultra / KernelSU 风格 systemless 模块
+在支持 Android Credential Manager 的 HyperOS 设备上，优先使用 Google 密码管理工具创建和使用通行密钥。模块通过 root 权限调整当前用户的服务选择，不读取通行密钥、密码或账号内容，不修改系统框架，不安装常驻服务。
 
-## 当前版本：1.0.0
+## 安装和升级
 
-本次为 1.0 正式版，以保留正常功能、兼容保护和恢复能力为前提：
+1. 确认 Google Play 服务已启用，Google 密码管理工具可用。
+2. 用 SukiSU Ultra 或 KernelSU 风格的模块管理器安装 `HyperGPM_Router_SukiSU_v1.1.0.zip`。从 1.0 升级时直接覆盖安装，保留模块数据目录和备份。
+3. 重启并解锁设备。工作资料使用独立锁时也要解锁。
+4. 在模块页点一次 **Action**，查看末尾的 `route` 结果，再到系统的密码、通行密钥和自动填充设置中确认首选服务。
 
-- **精简重复工作**：合并设置读写重试、报告采集与字段解析；复用同次状态查询的服务发现结果；成功读取不再逐次写日志，保留错误、重试和诊断信息。
-- **更可靠的缓存**：指纹覆盖模块版本、策略文件、兼容档案、用户和 GMS 状态。稳定重复 apply 不写设置、不做完整服务发现、不读取 package dump/logcat；仍读取三个设置，并对已选 GMS 服务执行当前用户的定向 action/权限验证。观察、锁定用户、部分失败和不可读状态不缓存为成功。
-- **减少设置争抢**：apply、restore 和卸载共用带进程身份的锁；开机流程独立检查已有路由所有权，依赖变化也不会绕过漂移保护。restore 后暂停自动接管，直到显式执行 `apply conservative` 或 `apply force`。
-- **可恢复的写入**：每次修改前保存事务意图，异常中断后只回滚仍匹配本次目标的键；已提交的所有权不会被误回滚。按键扩展原值备份，保留旧版备份恢复能力。
-- **有界的临时任务**：统一超时和子进程树清理，限制无换行诊断输出，嵌套命令共用可清理的临时目录。冲突扫描包含枚举预算，忽略禁用/待删除模块；扫描不完整时不会报告“无冲突”。
+安装包的根目录应直接包含 `module.prop`。GitHub 自动生成的源码压缩包带有外层目录，不能直接刷入。
 
-同一主机、相同 Android 合成夹具各运行三次，完整 Action 中位耗时由约 4.63 秒降至 3.79 秒，完整服务查询由 66 次降至 36 次；公开报告由约 1.28 秒降至 0.97 秒。测量执行实际入口脚本，排除夹具准备和预设启动等待；这些结果不代表真机时延或耗电。稳定路径保留必要服务验证，不以省略检查换取调用次数。
+## 1.1 的变化
 
-主机回归、真实子进程中断测试和 ZIP 文件白名单检查用于验证脚本行为，不能证明 Android 真机 passkey 功能或耗电表现。本版本标记为 **1.0.0 正式版**，以主机回归和发布包审计作为发布检查；真机验证不再作为发布前置条件。当前尚未进行 BusyBox ash 及目标设备验证。OS4/API37 默认兼容保护保持不变。详细变更见 [CHANGELOG](CHANGELOG.md)。
+- **修复配置解析卡住的问题。** 在 mksh 中正确处理兼容配置的分隔符，避免开机路由和 Action 反复读取同一字段。
+- **解锁判断更可靠。** 优先使用 [Android 的用户运行状态](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/am/ActivityManagerShellCommand.java#L2623-L2634)，在部分厂商系统上兼容旧查询。锁定、解锁中或状态不明的资料不会被写入。系统[明确报告不支持凭据功能](https://github.com/aosp-mirror/platform_frameworks_base/blob/android16-release/services/core/java/com/android/server/pm/PackageManagerShellCommand.java#L3513-L3527)时，强制模式也不会应用路由。
+- **减少重复查询。** 一轮状态检查中只读取一次平台配置，每个解锁用户只读一次三项设置。服务名称、包名、启用状态和绑定权限从同一份服务详情核对。稳定的 `apply` 只返回简要结果，完整详情由 `status` 提供。
+- **减少设置争抢。** 写入前再次核对原值。若其他程序改了设置，或写入后发现系统回写，停止覆盖并按事务记录处理。保留第三方凭据服务，避免因类名含 Xiaomi 而误删。列表超限时保留原配置。
+- **工作资料独立处理。** 开机时只补查需要等待的用户。一个资料的未完成事务或手动改选不会阻塞其他用户。诊断只标记实际检测到设置变化的资料。首次接管自动填充时备份当时的选择。
+- **修复凭据设置入口。** 按 [Android 的接口要求](https://developer.android.com/reference/android/provider/Settings#ACTION_CREDENTIAL_PROVIDER)传入 Google Play 服务的包名。若系统拒绝该请求，再尝试厂商兼容入口。Chrome 不可用时尝试默认浏览器。
+- **精简公开报告。** `public` 只输出状态、分类、计数和耗时等摘要，省略设备型号、Android 用户编号、第三方组件名以及 logcat 和 dumpsys 原文。报告在处理成功后才保存为可分享文件。
 
-## 这是什么
+## 看懂 Action 结果
 
-HyperOS Google Passkey Router for SukiSU 是一个面向中国大陆版 HyperOS 3，并对 HyperOS 4 / Android 17 提供受保护实验路径的纯脚本模块。
+Action 依次检查当前状态、尝试应用、在本地生成公开报告，再打开系统凭据设置和 Google 通行密钥页面。四步分别限时，前一步失败时仍尝试后续步骤。`apply=ok` 表示命令正常结束，实际路由结果见 `route`。
 
-它的目标是：当网站或 App 调用 Android Credential Manager 创建 passkey 时，尽量让系统优先走 Google Play services / Google Password Manager，而不是小米通行密钥管理器。
+`credential_settings` 和 `google_passkeys` 分别记录两个页面的启动结果。若只有一个启动成功，摘要会显示 `open=partial`。启动成功只表示系统接受了请求，页面加载和通行密钥创建仍需在设备上确认。
 
-它**不是** passkey 破解工具，不会导出、伪造、窃取通行密钥，也不会绕过 Google 账号认证。它只尝试修复本机 provider 路由，而且只在 ROM 仍然接受 Android secure settings 的场景下有效。
+| `route` | 含义 | 建议 |
+| --- | --- | --- |
+| `applied` | 已执行对应的设置计划并检查写入结果 | 到系统设置确认首选服务 |
+| `stable` | 现有设置与已验证的服务一致，未写入 | 无需重复操作 |
+| `observed` | 平台保护、配置或模块冲突使本次仅观察 | 运行 `plan` 查看 `reason` |
+| `paused` | 执行过恢复，自动应用已暂停 | 要恢复管理时运行 `apply conservative` |
+| `deferred` | 资料仍被锁定 | 解锁后再点 Action |
+| `skipped` | 检测到选择变化或无法确认用户状态 | 先核对现有选择 |
+| `mixed` | 部分用户已处理，其他用户跳过或等待解锁 | 分用户查看 `status` |
+| `failed` | 某一步未能完成，部分独立设置可能已成功 | 先查看 `plan` 和 `log` |
 
-## 背景
+## 默认兼容策略
 
-Android Credential Manager 会聚合设备上可用的 credential providers，包括密码管理器和 passkey provider。部分国行 HyperOS 构建会更倾向使用小米自己的通行密钥管理器，即使用户在设置里尝试切换 provider，创建 passkey 时仍可能被路由回小米侧。
+| 系统 | Android API | 默认模式 |
+| --- | --- | --- |
+| HyperOS 3 | 36 | `conservative` |
+| HyperOS 3 | 37 | `observe-only` |
+| HyperOS 4 | 36 或 37 | `observe-only` |
+| 其他或无法识别的组合 | 任意 | `observe-only` |
 
-本模块尝试从设置层修复这个路由，主要写入：
+由 `compat-profiles.conf` 按系统版本、API 和构建状态匹配，机型名称不参与决策。默认模式下发现同类设置写入、GMS 管理、相关框架挂钩或无法完成冲突检查时暂停自动写入。模块不会执行、禁用或修改其他模块。扫描属于有限范围的文本检查，无法识别所有动态行为。
 
-- `Settings.Secure.credential_service`
-- `Settings.Secure.credential_service_primary`
-- `Settings.Secure.autofill_service`
+## 手动操作
 
-目标 provider 是 Google Play services 中的 Google Password Manager / passkey 服务。Credential Manager provider 和 Autofill service 会分开判断；默认保守模式不会无条件覆盖用户选择的第三方 Autofill。
-
-## 功能
-
-- 通过 Android `query-services` 精确发现当前用户可见的服务，并验证 service action 与 `BIND_CREDENTIAL_PROVIDER_SERVICE`；有预算的 package dump 只作兼容回退。
-- 运行时检测 API、HyperOS 主版本、build stability、区域、用户解锁状态、GMS 状态、Credential Manager feature、provider 查询能力和 OEM hybrid 限制证据。
-- 使用无 `eval` 的 `compat-profiles.conf` 分别判断 OS3/API36、OS3/API37、OS4/API36 和 OS4/API37；机型名称只用于报告，不决定是否写设置。
-- 只读探测 OEM Credential Manager dialog、hybrid service、credential autofill 和默认/primary provider overlay 资源，不替换 framework resource 或伪造系统权限。
-- 写入前生成可解释的 per-user route plan；Google provider 排在前面，同时保留合法第三方 Credential provider。
-- Credential provider 与 Autofill 分开决策。保守模式只在 Autofill 为空、已经是 Google，或当前为 Xiaomi/MIUI Autofill 时切换到经过验证的 GMS Autofill。
-- 重建 provider 列表时尽量过滤 Xiaomi / MIUI / FIDO 相关组件。
-- 对每个 Android 用户分别应用设置，并在写入后逐键回读；临时 Binder 事务失败会有限重试。Credential 关键键在 conservative 下保持原子，Autofill 独立降级，force 测试支持按键级 `unsupported`。
-- 保存不含账号信息的成功指纹。模块、策略、兼容档案、构建、用户、GMS 和路由均匹配时，重复 apply 只做轻量读取及已选服务定向验证，不做完整 provider 发现、不运行 package dump/logcat，也不写 settings。
-- `boot-completed.sh` 是 KernelSU/SukiSU 的主入口，路由和延迟检查总窗口为 90 秒；其他管理器的兼容回退最多等待开机 120 秒，再进入 90 秒路由窗口，外层总上限 210 秒（不含短暂清理开销）。结束后无常驻进程。
-- Action、开机、restore 和卸载使用带进程身份、owner 类型和等待上限的同一互斥锁。Action 最多等待 3 秒；只读报告不依赖 apply lock。
-- 只读扫描其他模块可能存在的设置写入、GMS 冻结/组件管理、深层 passkey hook 和 framework overlay。扫描最多 64 个模块、每模块 12 个文件、总计 128 个文件、单文件 64 KiB、总预算 4 秒，不执行或修改其他模块。
-- 如果本模块写入后的路由被用户或其他模块改变，自动开机流程停止重写并记录 ownership conflict，避免循环争抢。
-- 提供 SukiSU Ultra 模块页 Action 按钮，可一键应用、查看状态、生成诊断报告并打开相关设置页面。
-- Action 的 status、apply、report、open 是四个独立且有硬超时的进程；前一步失败不会拖死后一步。
-- 诊断报告分为默认 `public` 和显式 `private`；每个 section 及报告总流程都有时间预算，公开报告自动过滤常见账号、网络、设备标识、宿主路径和 token 模式。
-- 诊断报告保存到 `/data/adb/hypergpm-router/logs/`，最多保留最近 5 份；运行日志超过 128 KiB 后最多轮转两代。
-- 首次管理某个键时备份原始 secure settings。restore/卸载只恢复当前仍等于模块最后写入值且有备份的键，保留用户之后的新选择；锁定用户留待解锁后恢复。
-
-## 0.4.0-beta 历史新增内容
-
-- 新增 stable-state 快速路径和最小成功指纹。合成基准中，完整 apply 为 12 次 settings get、3 次 put、6 次 provider query、2 次 package dump、1 次 logcat；稳定重复 apply 为 3 次 settings get、0 次 put、0 次 provider query、0 次 dumpsys、0 次 logcat。
-- KernelSU/SukiSU 开机流程改为直接使用 `boot-completed.sh`。`service.sh` 在 KernelSU 环境立即退出，兼容 watchdog 最长存活 120 秒。
-- 正常开机发现路径禁止完整 package dump 和 logcat；只有 Action、CLI 或显式报告允许昂贵诊断。
-- 新增严格有界的只读模块冲突检测。public 报告只显示类别和计数，private 报告才显示经过限制的模块 ID。
-- 检测到设置写入者、GMS 管理器或深层 Credential Manager hook 时，自动模式降级为 `observe-only`；用户仍可显式执行 `apply conservative` 或 `apply force`。
-- 新增路由漂移保护。自动开机流程不覆盖后续用户选择或其他模块写入，避免设置争抢。
-- ownership 记录增加写入时间和原因；新增显式 `restore force`，默认 `restore` 继续保护后续用户选择。
-- 新增日志大小轮转、锁 owner/等待时间诊断、生命周期与冲突安全测试。
-
-以上调用次数来自 host 合成夹具，用于比较脚本路径，不代表真机耗电或 Binder 时延；本项目不宣称未经真机测量的节电百分比。
-
-## 0.3.0-alpha 新增内容
-
-- 新增 HyperOS 4 与 Android 17/API37 双轴识别，避免把“OS4”等同于“Android 17”。
-- 新增 `stable`、`beta`、`unknown` build stability 和 `planned/reported/verified/unsupported` profile 状态。
-- OS3/API37、OS4/API36、OS4/API37 和未知组合在没有真机验证 profile 时默认 `observe-only`，不会由开机脚本自动写设置。
-- 支持 API37 风格的 `ResolveInfo` / `ServiceInfo` 输出和冒号形式 permission 字段，同时保留 Android 16 parser。
-- 新增五类 Credential framework overlay 资源探测，仅在 status/report 中展示“configured/not_configured/unknown”。
-- Secure Settings 改为按键记录能力和所有权。缺失的 Autofill 不会阻止 Credential 路由，也不会在 restore 时被误写。
-- 检测到 deep OEM hybrid restriction 后阻止继续 apply；Activity 打开失败会给出手动入口提示，但不影响 apply/report。
-- Android 17 正式 AOSP `android-17.0.0_r1` 差异已核对：三个 Secure Settings 键、冒号分隔、provider binding permission 和核心 overlay 资源仍保留；API37 真机输出仍需设备验证。
-
-## 0.2.0-alpha 新增内容
-
-相较于 `0.1.x`，此版本重点修复 Action 偶发出现 `Failed transaction`，以及 collecting report 长时间无响应的问题：
-
-- Action 的状态检查、路由应用、报告采集和页面打开改为互相隔离的限时步骤，单步失败后仍会继续执行并输出总结。
-- Binder transaction 异常采用有限重试，能够识别“返回码为 0 但输出包含失败信息”的情况；写入后逐键回读，异常时回滚本次事务。
-- 报告采集具有 section 超时和 30 秒总预算，不依赖设备是否提供外部 `timeout` 命令。
-- 新增 public/private 报告模式。默认 public 报告会过滤常见账号、IP、MAC、Android ID、本机路径和 token 模式。
-- 新增 capability snapshot、只读 `plan`、三种兼容模式和 OEM 设置回写分类。
-- 开机任务改为每次启动最多应用一次，随后只读验证，减少重复写入、耗电和与其他模块争用。
-- restore 与卸载增加所有权判断，避免覆盖用户在模块运行后手动选择的新 provider。
-
-## 安装
-
-1. 确认设备已安装 Google Play services，并且 Google 账号、Google Password Manager 基本可用。
-2. 在 SukiSU Ultra 或 KernelSU 风格模块管理器中安装模块 zip。
-3. 重启设备。
-4. 进入模块页面，点击 **Action** 一次。
-5. 到系统的密码 / passkey / autofill 设置页检查 Google Password Manager 是否已被选中。
-
-## Action 按钮会做什么
-
-点击模块 Action 后会依次执行：
-
-1. 显示能力与当前状态。
-2. 使用默认能力模式应用 Google provider 路由。
-3. 生成经过隐私过滤的 public 诊断报告。
-4. 尝试打开 Android Credential Provider 设置页和 Google passkey 管理页面。
-
-报告路径：
-
-```text
-/data/adb/hypergpm-router/logs/
-```
-
-报告可能包含公开设备型号、系统版本、provider 组件名、相关 secure settings 和经过筛选的 Credential Manager 日志。模块会自动进行基础脱敏，但公开上传或提交 issue 前仍应人工检查；模块不会自动上传报告。
-
-## 手动命令
-
-可以在 root shell 中执行：
+在具备 root 权限的终端中执行以下命令。`status` 读取当前状态，`plan` 预览本次计划，两者都不会改动 Android 设置。
 
 ```sh
 su
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh status
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh plan
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh apply
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh apply conservative
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh apply force
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh report public
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh report private
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh open
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh restore
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh restore force
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh log
+ctl=/data/adb/modules/hypergpm-router/bin/hypergpmctl.sh
+sh "$ctl" status
+sh "$ctl" plan
 ```
 
-`plan` 只解释计划，不写设置。`apply force` 会显式覆盖兼容保护，也可能替换第三方 Autofill，仅用于主动测试。`restore force` 会覆盖模块运行后的用户选择，只有明确需要恢复安装前值时才使用。
+需要时单独选择一条命令。保守和强制模式的显式请求可以覆盖平台默认策略与冲突提示，建议先查看计划。
 
-如果 Action 第 2 步显示 `failed`，先查看 `log`。结构化事件会记录失败阶段、用户、尝试次数、返回码和短错误；`Failed transaction` 不会再阻止第 3、4 步继续执行。
+| 命令 | 用途 |
+| --- | --- |
+| `sh "$ctl" apply` | 按默认策略或本地配置应用 |
+| `sh "$ctl" plan conservative` | 预览显式保守模式 |
+| `sh "$ctl" apply conservative` | 应用保守模式，保留第三方自动填充和已检测到的手动改选 |
+| `sh "$ctl" apply force` | 主动接管，可能覆盖第三方自动填充和后续选择，可按可读键部分应用 |
+| `sh "$ctl" report public` | 生成公开摘要，也是 `report` 的默认模式 |
+| `sh "$ctl" report private` | 生成含组件、模块标识及部分日志的本地详细报告 |
+| `sh "$ctl" open` | 打开凭据设置和 Google 通行密钥页面 |
+| `sh "$ctl" log` | 查看模块运行日志 |
+| `sh "$ctl" restore` | 安全恢复仍由模块管理的设置 |
+| `sh "$ctl" restore force` | 强制恢复有备份的受管键，可能覆盖后续手动改选 |
 
-## 兼容模式与配置
+### 可选配置
 
-- `conservative`：OS3/API36 的默认模式；保留合法第三方 Credential provider，并避免无条件替换第三方 Autofill。未验证平台可通过显式命令进入受控测试。
-- `observe-only`：只检查和报告，不写设置；未验证的 OS4、API37 和未知组合默认使用该模式。
-- `force`：仅供用户明确测试，可能覆盖第三方 Autofill。
-
-如果只读冲突扫描发现其他模块正在写相同设置、管理 GMS，或 hook Credential Manager，自动模式会降级为 `observe-only`。本模块不会禁用、修改或执行其他模块；显式模式表示用户决定让 HyperGPM 继续测试，并不保证两个模块能够共存。
-
-可选持久配置文件：
-
-```text
-/data/adb/hypergpm-router/conf/policy.conf
-```
-
-示例：
+配置文件位于 `/data/adb/hypergpm-router/conf/policy.conf`。不创建文件时使用上表的默认策略。以下配置会固定使用保守模式。
 
 ```ini
 mode=conservative
 manage_autofill=auto
 ```
 
-`mode` 支持 `observe-only`、`conservative`、`force`；`manage_autofill` 支持 `auto`、`true`、`false`。未知值和重复键不会执行为 shell 代码，并会回退到能力检测结果。
+- `mode` 支持 `observe-only`、`conservative` 和 `force`。只想检查而不修改设置时使用 `observe-only`。
+- `manage_autofill=auto` 在保守模式下只处理空值、已选 Google 或识别到的小米服务。`false` 禁止更改自动填充，`true` 明确允许接管第三方服务。
+- 重复键或无效值回退到默认策略。配置文件仅按数据读取。
 
-## 恢复与卸载
+### 恢复和卸载
 
-首次成功 apply 时，模块会备份以下原始值：
+模块按用户分别管理 `credential_service`、`credential_service_primary` 和 `autofill_service`。首次修改每个键前，将原值写入 `/data/adb/hypergpm-router/backup/`。升级沿用原备份，旧版快速检查缓存会自动重建。
 
-- `credential_service`
-- `credential_service_primary`
-- `autofill_service`
+`restore` 只恢复当前仍与模块最后记录一致的受管键。恢复后暂停自动应用，直到显式执行 `apply conservative` 或 `apply force` 并成功完成。若资料仍锁定，先解锁再执行恢复。卸载脚本也会尝试安全恢复，建议卸载前确认所有受管资料均已解锁。
 
-手动恢复：
+## 性能与隐私
 
-```sh
-su
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh restore
-```
+在同一台主机上，以相同的模拟 Android 命令交替运行 1.0.0 和 1.1.0。表中为每版每个场景五次运行的中位耗时，服务查询次数包含普通查询和指定组件查询。测试运行真实脚本，排除环境准备与预设等待时间。结果仅用于比较脚本开销。
 
-卸载模块时，`uninstall.sh` 也会进行相同恢复。若某个键已被用户或其他模块修改，HyperGPM 会记录 `skipped_user_changed` 并保留当前值。
+| 场景 | 1.0.0 | 1.1.0 | 服务查询次数变化 |
+| --- | ---: | ---: | ---: |
+| 完整 Action | 3.99 秒 | 1.23 秒 | 36 → 11 |
+| 稳定后再次执行 `apply` | 1.37 秒 | 0.22 秒 | 12 → 2 |
+| 查看状态 | 0.91 秒 | 0.32 秒 | 10 → 5 |
+| 生成公开报告 | 0.99 秒 | 0.32 秒 | 10 → 3 |
+| 首次开机路由 | 1.03 秒 | 0.56 秒 | 6 → 3 |
+| 三个用户执行 `apply` | 4.70 秒 | 1.84 秒 | 48 → 24 |
 
-如确实需要忽略所有权冲突并恢复安装前值，可显式执行：
+完整 Action 的 CPU 时间中位数由 4.14 秒降至 1.21 秒。单个子进程峰值内存的中位数由 3296 KiB 增至 3376 KiB。这项指标不包含同一时刻所有进程的合计内存。
 
-```sh
-sh /data/adb/modules/hypergpm-router/bin/hypergpmctl.sh restore force
-```
+单用户稳定场景下，1.1.0 读取三项设置、核验两个服务，未写入设置，未调用 `dumpsys` 或 `logcat`。
 
-## 性能与冲突设计
+开机早期脚本立即退出。KernelSU / SukiSU 使用 `boot-completed.sh`，其他管理器的兼容入口最多等待开机 120 秒。路由、有限重试与延迟复核共用 90 秒窗口。开机流程不主动联网，不执行完整包转储或读取 logcat。任务结束后没有常驻轮询。
 
-- 稳定重复 apply 只比较最小指纹和三个设置值；GMS、构建、用户集合、模块目录或路由变化后才重新完整发现。
-- 开机路径不持有 wakelock、不访问网络、不递归扫描系统目录，也不运行完整 package dump/logcat。
-- 临时 provider/Binder 不可用最多进行一次 5 秒退避重试；deep OEM restriction、永久不支持和 ownership drift 不重试。
-- 合法第三方 Credential provider 会保留；conservative 模式保留第三方 Autofill。冲突检测失败记为 `unknown`，不会擅自处理其他模块。
-- public 报告不列出完整模块 ID 或路径；private 报告可能包含有限模块 ID，分享前仍应人工检查。
+报告在 `/data/adb/hypergpm-router/logs/` 本地保存，最多保留五份，模块不会上传。单次报告的采集预算为 30 秒。`private` 报告和终端输出可能含设备、应用、模块及日志信息。分享前请自行检查，优先使用 `public`。
 
-## 支持状态
+## 使用边界
 
-| HyperOS | Android API | 默认行为 | 当前证据 |
-| --- | --- | --- | --- |
-| OS3 | 36 | `conservative` | Xiaomi 15/REDMI K80 合成测试通过；最终 ZIP 真机流程待完成。 |
-| OS3 | 37 | `observe-only` | Xiaomi 17 Android 17 Beta 风格 parser/route fixture 通过；无真机验证。 |
-| OS4 | 36 | `observe-only` | Xiaomi 17/REDMI K90 Beta 风格 fixture 通过；可显式 conservative 测试，无真机验证。 |
-| OS4 | 37 | `observe-only` | planned；无真机证据。 |
+模块只调整 Android 设置。系统若在更深层限制凭据服务，处于 `applied` 或 `stable` 也不能证明某个网站能成功创建通行密钥。若出现 `deep_oem_hybrid_restriction`，请保留诊断摘要并检查 ROM 限制。`no_create_options` 表示未发现可用的创建选项，仍需检查应用、账号与 Google 服务状态。出现异常时可先安全恢复。
 
-Xiaomi 14/15/17 系列和 REDMI K70/K80/K90 系列都走相同的 capability path，不按 marketing name 硬编码 provider。当前没有任何 OS4 或 Android 17 组合被标记为 `verified`。
+本版本在主机上使用 sh、dash、BusyBox ash 和 mksh 测试，并检查了跨进程中断恢复、旧版升级与安装包内容。尚未在 Android 真机上验证通行密钥创建或测量耗电。
 
-## 已知限制
+## 参考与许可
 
-这是一个设置层路由修复模块，不是 `system_server` hook。
+- [KernelSU 模块指南](https://kernelsu.org/guide/module.html)
+- [Android 凭据服务接口](https://developer.android.com/reference/android/service/credentials/CredentialProviderService)
+- [Android Credential Manager 排障](https://developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide)
+- [Android 16 的 Credential Manager 服务](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/credentials/java/com/android/server/credentials/CredentialManagerService.java)
+- [Android 17 平台源码](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/)
+- [相关项目 HyperPasskey](https://github.com/Howard20181/HyperPasskey)
 
-如果 HyperOS 在更深层强制 OEM hybrid credential service，单纯写 secure settings 可能不够。若日志里出现类似内容，通常说明问题可能超出本模块能力范围：
-
-```text
-Remote entry being dropped as it is not from the service configured by the OEM
-Remote entry being dropped as it does not meet the restriction checks
-TYPE_NO_CREATE_OPTIONS
-```
-
-这种情况可能需要 LSPosed / Xposed / Zygisk / KPM / native hook 等更深层方案。
-
-另外，如果已经能打开 Google 的 **Create a passkey for your Google Account** 页面，但保存时出现：
-
-```text
-We weren't able to save your changes
-```
-
-那不一定是 provider 路由问题，可能和旧 passkey 冲突、Google 账号风控、Keystore 状态、TrickyStore 干扰或 Google Password Manager 状态有关。
-
-## 与 HyperPasskey 的关系
-
-HyperPasskey 是一个通过 Xposed / LSPosed hook 修复 HyperOS passkey 行为的项目，作用层级更深。
-
-本模块定位更轻量：
-
-| 项目 | 实现层级 | 能力边界 |
-| --- | --- | --- |
-| HyperPasskey | Xposed / LSPosed hook | 可以 hook 更深层的 HyperOS / `system_server` passkey 路由逻辑。 |
-| HyperOS Google Passkey Router for SukiSU | shell + secure settings + 开机重应用 | 主要修复 provider 设置层路由，不直接 hook Java / system_server。 |
-
-建议把本模块作为轻量优先尝试。如果 ROM 不接受设置层路由，再考虑 hook 型方案。
-
-## 项目结构
-
-```text
-.
-├── module.prop
-├── compat-profiles.conf
-├── customize.sh
-├── service.sh
-├── boot-completed.sh
-├── post-fs-data.sh
-├── action.sh
-├── uninstall.sh
-├── common.sh
-├── bin/
-│   ├── hypergpmctl.sh
-│   └── watchdog.sh
-├── skip_mount
-├── README.md
-├── CHANGELOG.md
-└── LICENSE
-```
-
-## 参考
-
-- [KernelSU module guide](https://kernelsu.org/guide/module.html)
-- [Android Credential Manager provider documentation](https://developer.android.com/identity/sign-in/credential-provider)
-- [Android CredentialProviderService API reference](https://developer.android.com/reference/android/service/credentials/CredentialProviderService)
-- [Credential Manager troubleshooting](https://developer.android.com/identity/sign-in/credential-manager-troubleshooting-guide)
-- [AOSP Android 16 Settings.Secure credential settings](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/core/java/android/provider/Settings.java)
-- [AOSP Android 16 CredentialManagerService](https://android.googlesource.com/platform/frameworks/base/+/refs/heads/android16-release/services/credentials/java/com/android/server/credentials/CredentialManagerService.java)
-- [Xiaomi HyperOS 4](https://hyperos.mi.com/)
-- [Xiaomi Android 17 adaptation guide](https://dev.mi.com/xiaomihyperos/documentation/detail?pId=2297)
-- [Android 17 release notes](https://developer.android.com/about/versions/17/release-notes)
-- [AOSP Android 17 release 1](https://android.googlesource.com/platform/frameworks/base/+/refs/tags/android-17.0.0_r1/)
-- [Chromium GPM provider component definition](https://chromium.googlesource.com/chromium/src/+/main/components/webauthn/android/java/src/org/chromium/components/webauthn/CredManHelper.java)
-- [HyperPasskey](https://github.com/Howard20181/HyperPasskey)
-- [KeePassDX issue: Xiaomi passkey provider behavior](https://github.com/Kunzisoft/KeePassDX/issues/2220)
-
-## 开源许可
-
-本项目使用 [MIT License](LICENSE) 开源。
-
-## 免责声明
-
-这是 `1.0.0` 正式版模块，面向愿意自行排障的高级用户。它会以 root 权限写入 Android secure settings，不同 HyperOS 构建的行为可能不同。OS4/API37 的 fixture 结果不等于真机 passkey 创建成功；发布 issue 时请先检查诊断报告，如果 ROM 拒绝该路由，请使用 restore 或卸载模块恢复原设置。
+本项目采用 [MIT 许可](LICENSE)。
